@@ -1,0 +1,115 @@
+% Standalone source. Compile with tectonic or run pdflatex twice.
+\documentclass[11pt,a4paper]{article}
+\usepackage[top=22mm,bottom=22mm,left=24mm,right=24mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,booktabs,amsmath,xcolor}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=teal,urlcolor=teal]{hyperref}
+\hypersetup{pdftitle={Facial Manipulation Detection Under H.264 Compression}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.45em}
+\setlength{\emergencystretch}{2em}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries Facial Manipulation Detection Under H.264 Compression\par}
+\vspace{6pt}
+{\large A paired evaluation of ResNet-18 on VidTIMIT and DeepfakeTIMIT\par}
+% Add your name and affiliation here before submission.
+\end{center}
+\begin{abstract}
+How does a face-swap detector respond when the same video is encoded more heavily? We trained a linear classifier on frozen ResNet-18 features using 200 videos, selected a decision threshold on 50 validation videos, and tested it on 50 videos from six previously unseen speakers. Each test clip was independently encoded at H.264 constant rate factors (CRF) 23 and 40. At CRF 23, the detector identified 19 of 25 swaps and flagged 12 of 25 originals, yielding a video-level F1 of 0.679 and ROC-AUC of 0.750. At CRF 40, every clip received a higher manipulation score and all crossed the saved threshold. Coverage remained 100\%, while ROC-AUC fell to 0.622. On these recordings, heavier compression affected both the final verdict and the ranking of originals and swaps.
+\end{abstract}
+\section{Introduction}
+A detector may separate an original video from its face-swapped counterpart and still fail when the two clips are re-encoded. A direct way to study this problem is to keep the speakers, utterances and manipulation method fixed while varying the final encoding. We implemented this comparison in a locally runnable detector for short MP4 videos containing one prominent face. The detector uses visual information only.
+
+DeepfakeTIMIT provides face swaps of utterances in the VidTIMIT collection \cite{df,vt}. The correspondence makes it possible to compare an original with a swap of the same recording. FaceForensics++ also evaluates facial manipulation under compression \cite{ff}. It provides context for our experiment; all measurements here use the TIMIT collections. ResNet-18 supplies the visual feature extractor \cite{res}.
+
+\section{Data and partitioning}
+For each selected utterance, the original class used the VidTIMIT JPEG sequence. The manipulated class used its corresponding AVI from the higher-quality DeepfakeTIMIT release. The release designation refers to generator resolution. We varied final encoding quality separately.
+
+The 32 speakers formed 16 reciprocal swap pairs. Using seed 42, we assigned entire pairs to partitions before extracting any frames. Each host, donor, and all their selected utterances stayed in one partition. Sampling rotated among speakers within each split. Every selected utterance contributed one original and its matching swap.
+\begin{center}
+\begin{tabular}{lrrrr}\toprule
+Partition & Swap pairs & Speakers & Originals & Swaps\\\midrule
+Training & 10 & 20 & 100 & 100\\
+Validation & 3 & 6 & 25 & 25\\
+Test & 3 & 6 & 25 & 25\\\bottomrule
+\end{tabular}
+\end{center}
+
+\newpage
+\section{Methods}
+\subsection{Frame sampling and face extraction}
+OpenCV samples up to 16 distinct, evenly spaced frame indices per clip and retains their timestamps. A frontal-face Haar cascade searches a grayscale image with a maximum width of 320 pixels. The largest detected face is located in the full-resolution frame, padded by 15\% on each side and clipped to the image boundaries. Each crop is converted from BGR to RGB, resized to $224\times224$ pixels, and normalized using the ImageNet channel means and standard deviations. Training preparation and inference share this processing code.
+
+A readable video requires at least four usable face crops. Below this minimum, the detector returns \emph{Insufficient face footage} and leaves the score empty. Decoding failures receive a separate status. Both types of exclusion count against coverage.
+
+\subsection{Model training and selection}
+The TorchVision ResNet-18 backbone starts with ImageNet weights. Its parameters and batch-normalization statistics stay fixed. A trainable linear layer maps 512 features to two logits per crop. Each crop inherits its parent video's label. The training partition yielded 3,199 usable crops. Features were cached for ordinary and mirrored training crops, and each epoch randomly selected one view per crop. Validation used 800 unflipped crops.
+
+AdamW minimized cross-entropy for five epochs on CPU, with batch size 32, learning rate 0.001 and seed 42. For a video $v$ with $n\geq4$ usable crops, let $z_i$ be the two logits for crop $i$. The detector computes
+\[
+s(v)=\frac{1}{n}\sum_{i=1}^{n}\operatorname{softmax}(z_i)_1,
+\qquad \widehat{y}(v)=\mathbf{1}\{s(v)\geq\tau\},
+\]
+where class 1 denotes a swap. Each validation video contributes one score. After each epoch, the threshold search maximized validation F1 for the manipulated class. Epoch four achieved the highest validation F1 (0.8163) and supplied the saved weights and threshold $\tau=0.503438$. These choices were fixed before test evaluation.
+
+\subsection{Paired compression protocol}
+All baseline videos used H.264 CRF 23. For every test video, FFmpeg also produced a CRF 40 version directly from the same source. Both versions used the \texttt{libx264} encoder, \texttt{veryfast} preset and \texttt{yuv420p} pixel format. Frame counts, frame rates and dimensions matched within all 50 encoding pairs. Each encode went through face detection independently.
+
+Coverage is the proportion of selected clips receiving a score. The compression comparison uses all matched clips for coverage and the jointly scored subset for classification. Precision, recall and F1 use the saved threshold, with swaps as the positive class. ROC-AUC uses continuous scores to measure ranking across the two classes.
+
+\newpage
+\section{Results}
+All 50 videos received scores at both compression settings. There were no exclusions for insufficient face footage or decoding errors. Table~\ref{tab:results} therefore compares the same 25 originals and 25 swaps throughout.
+\begin{table}[h]
+\centering
+\caption{Held-out video results at the fixed validation threshold. Counts distinguish false alarms on authentic footage from missed swaps.}\label{tab:results}
+\smallskip
+\begin{tabular}{lrr}\toprule
+Measure & CRF 23 & CRF 40\\\midrule
+Scored videos & 50/50 & 50/50\\
+True negatives / false positives & 13 / 12 & 0 / 25\\
+False negatives / true positives & 6 / 19 & 0 / 25\\
+Precision & 0.613 & 0.500\\
+Recall & 0.760 & 1.000\\
+F1 & 0.679 & 0.667\\
+ROC-AUC & 0.750 & 0.622\\\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Every test video received a higher score}
+The CRF 40 score exceeded the CRF 23 score for every original and every swap. The median score for originals rose from 0.487 to 0.934. For swaps, it rose from 0.679 to 0.962. At the deployed threshold, the 13 previously correct original verdicts became false alarms, and the six previously missed swaps became true positives. The remaining verdicts stayed the same.
+
+F1 fell by just 0.012 even though the detector lost every correct original verdict. On this balanced test set, flagging every clip gives precision $1/2$, recall 1 and F1 $2/3$. The drop in ROC-AUC shows that the raw scores also became less effective at ranking swaps above originals. Changing the threshold could trade recall for fewer false alarms, but cannot change ROC-AUC for a fixed set of scores.
+
+\subsection{Two recordings illustrate the decision rule}
+At CRF 23, speaker \texttt{mjar0}'s original recording of sentence \texttt{sx98} scored 0.463, while its swap with \texttt{mgwt0} scored 0.620. The threshold separated the pair correctly. A second pair shows why an individual high score is uncertain: the original \texttt{mgwt0/sx99} scored 0.758 and its swap scored 0.885. Although the swap again received the higher score, both clips crossed the cutoff. The aggregate results include both examples and all other selected test videos.
+
+\newpage
+\section{Implementation and reproducibility}
+The Streamlit dashboard accepts MP4 uploads of up to 100 MiB. On request, the backend creates a temporary file, extracts the face crops, and scores them in a single CPU batch using the local checkpoint. A chart plots each usable crop's score at its video timestamp. SQLite stores the UTC analysis time, filename, verdict, nullable mean score and usable-frame count. A completed insufficient-footage result creates a history row. A decoding or model-loading error creates none. In a browser check, a held-out original and swap reproduced their offline evaluation scores. Completed history entries survived a full server restart without duplication.
+
+The following commands reproduce the experimental workflow with the project dependencies and FFmpeg installed. The prepared manifest identifies the selected clips. Per-video scores are available in \texttt{reports/results/videos.csv}.
+{\small
+\begin{verbatim}
+python download_timit.py
+python prepare_data.py --train-limit 100 --val-limit 25 --test-limit 25 --seed 42
+python train.py --epochs 5 --batch-size 32 --lr 0.001 --device cpu --seed 42
+python evaluate.py --compare-compression
+\end{verbatim}
+}
+
+\section{Limitations and conclusion}
+The test covers six people from three swap pairs, one face-swap method and controlled recordings. Multiple utterances from the same speaker are related, so the 50 clips do not represent 50 independent identities. The results describe one split and one trained model. Unfamiliar manipulation methods, lighting conditions and codecs require separate evaluation.
+
+The authentic source footage arrived as JPEG frames and the swaps as encoded videos. Applying the same final H.264 settings leaves differences inherited from those source pipelines. Compression may change features within the crop as well as the face box selected by OpenCV. Full coverage establishes that enough faces remained detectable; it does not isolate the mechanism behind the score shifts.
+
+In this experiment, higher compression raised every test score enough for all originals to cross the saved threshold. A follow-up could evaluate compression-aware training or tune a cutoff using separate compressed validation recordings, then test that choice on new speakers and swap methods.
+
+\begin{thebibliography}{9}\small
+\bibitem{df} P. Korshunov and S. Marcel. \emph{DeepFakes: a New Threat to Face Recognition? Assessment and Detection}. arXiv:1812.08685, 2018. \href{https://arxiv.org/abs/1812.08685}{Paper}; \href{https://zenodo.org/records/4068245}{dataset}.
+\bibitem{vt} C. Sanderson and B. C. Lovell. Multi-region probabilistic histograms for robust and scalable identity inference. \emph{Lecture Notes in Computer Science}, vol.~5558, pp.~199--208, 2009. \href{https://conradsanderson.id.au/vidtimit/}{VidTIMIT documentation}.
+\bibitem{ff} A. R\"ossler et al. FaceForensics++: Learning to Detect Manipulated Facial Images. \emph{ICCV}, 2019. \href{https://arxiv.org/abs/1901.08971}{Paper}.
+\bibitem{res} K. He, X. Zhang, S. Ren, and J. Sun. Deep Residual Learning for Image Recognition. \emph{CVPR}, 2016. \href{https://openaccess.thecvf.com/content_cvpr_2016/html/He_Deep_Residual_Learning_CVPR_2016_paper.html}{Paper}.
+\end{thebibliography}
+\end{document}

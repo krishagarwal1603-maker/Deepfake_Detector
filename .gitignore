@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.db*
+data/**
+!data/faceforensics/
+!data/faceforensics/.gitkeep
+!data/splits/
+!data/splits/.gitkeep
+artifacts/*
+!artifacts/.gitkeep
+!artifacts/detector.pt
+dist/
+# These presentation copies contain stills from the local research datasets.
+reports/Deepfake Video Detector.pptx
+reports/Deepfake Video Detector - Technical.pptx
+.env
+.env.*
+.streamlit/secrets.toml
+download-FaceForensics.py
